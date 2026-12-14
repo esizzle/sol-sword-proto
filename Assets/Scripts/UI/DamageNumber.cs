@@ -23,8 +23,14 @@ namespace Sol.UI
         Vector3 _baseScale;
         System.Action<DamageNumber> _onFinished;
 
-        void Awake()
+        bool _initialised;
+
+        void Awake() => Init();
+
+        void Init()
         {
+            if (_initialised) return;
+            _initialised = true;
             _text = GetComponent<TextMeshPro>();
             _baseScale = transform.localScale;
         }
@@ -32,6 +38,7 @@ namespace Sol.UI
         public void Show(string text, Color color, Vector3 position, Transform cameraTransform,
             System.Action<DamageNumber> onFinished)
         {
+            Init();
             _text.text = text;
             _color = color;
             _text.color = color;

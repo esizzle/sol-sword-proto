@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using TMPro;
 using UnityEngine;
 using Sol.Combat;
 
@@ -27,11 +28,31 @@ namespace Sol.UI
         void Awake()
         {
             if (viewCamera == null) viewCamera = Camera.main;
+            if (prefab == null)
+            {
+                Debug.LogWarning("[DamageNumberSpawner] No DamageNumber prefab assigned; using a built-in fallback. " +
+                                 "Re-run SOL > Build Training Arena to restore the prefab reference.", this);
+                prefab = CreateFallbackTemplate();
+            }
             for (int i = 0; i < initialPoolSize; i++) _pool.Push(Create());
         }
 
         void OnEnable() => DamageEvents.DamageApplied += OnDamageApplied;
         void OnDisable() => DamageEvents.DamageApplied -= OnDamageApplied;
+
+        DamageNumber CreateFallbackTemplate()
+        {
+            var go = new GameObject("DamageNumber (fallback template)");
+            go.SetActive(false);
+            go.transform.SetParent(transform, false);
+            var tmp = go.AddComponent<TextMeshPro>();
+            tmp.fontSize = 3f;
+            tmp.fontStyle = FontStyles.Bold;
+            tmp.alignment = TextAlignmentOptions.Center;
+            tmp.textWrappingMode = TextWrappingModes.NoWrap;
+            tmp.rectTransform.sizeDelta = new Vector2(2f, 0.6f);
+            return go.AddComponent<DamageNumber>();
+        }
 
         DamageNumber Create()
         {

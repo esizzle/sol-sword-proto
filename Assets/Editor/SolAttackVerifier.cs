@@ -36,6 +36,25 @@ namespace Sol.EditorTools
                 return false;
             }
 
+            // Scene wiring checks.
+            foreach (var mb in Object.FindObjectsByType<MonoBehaviour>(FindObjectsSortMode.None))
+            {
+                string ns = mb != null ? mb.GetType().Namespace : null;
+                if (ns == null || !ns.StartsWith("Sol")) continue;
+                var so = new SerializedObject(mb);
+                var it = so.GetIterator();
+                while (it.NextVisible(true))
+                {
+                    if (it.propertyType != SerializedPropertyType.ObjectReference || it.name == "m_Script") continue;
+                    if (it.name == "previewAttack" || it.name == "viewCamera" || it.name == "instigator") continue;
+                    if (it.objectReferenceValue == null && it.depth == 0)
+                    {
+                        ok = false;
+                        sb.AppendLine($"  FAIL unassigned reference {mb.GetType().Name}.{it.name} on '{mb.name}'");
+                    }
+                }
+            }
+
             var player = combat.transform;
             var hd = player.GetComponentInChildren<SwordHitDetection>();
             SetBool(dummy, "logHits", false);
