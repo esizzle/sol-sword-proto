@@ -100,9 +100,7 @@ namespace Sol.Player
         }
 
 #if UNITY_EDITOR
-        void Reset() => OnValidate();
-
-        void OnValidate()
+        void Reset()
         {
             if (actions == null)
                 actions = UnityEditor.AssetDatabase.LoadAssetAtPath<InputActionAsset>(DefaultActionsPath);
