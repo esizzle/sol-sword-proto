@@ -45,8 +45,8 @@ namespace Sol.EditorTools
                     "Build", "Cancel"))
                 return;
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            if (!EnsureTmpEssentials()) return;
-            BuildAll(overwriteAttacks: false);
+            WithTmpEssentials(() => BuildAll(overwriteAttacks: false),
+                () => Debug.LogError("[SOL] TextMeshPro essentials could not be imported. Use Window > TextMeshPro > Import TMP Essential Resources, then run SOL > Build Training Arena again."));
         }
 
         [MenuItem("SOL/Regenerate Attack Data (resets tuning)", priority = 20)]
@@ -62,68 +62,93 @@ namespace Sol.EditorTools
         [MenuItem("SOL/Run Attack Verification", priority = 40)]
         public static void VerifyFromMenu()
         {
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
             bool ok = SolAttackVerifier.Run(out string report);
             Debug.Log(report);
             EditorUtility.DisplayDialog("SOL Attack Verification", ok ? "All checks passed. See Console for the report." : "Some checks FAILED. See Console.", "OK");
         }
 
-        /// <summary>Command line: Unity -batchmode -projectPath ... -executeMethod Sol.EditorTools.SolPrototypeSetup.BuildAndVerifyBatch</summary>
+        /// <summary>
+        /// Command line (do NOT pass -quit; this method exits Unity itself):
+        /// Unity -batchmode -nographics -projectPath ... -executeMethod Sol.EditorTools.SolPrototypeSetup.BuildAndVerifyBatch
+        /// Exit codes: 0 pass, 1 exception, 2 TMP essentials unavailable, 3 verification failed.
+        /// </summary>
         public static void BuildAndVerifyBatch()
         {
             _batch = true;
-            int code = 0;
-            try
+            WithTmpEssentials(() =>
             {
-                if (!EnsureTmpEssentials()) { Debug.LogError("[SOL] TMP essentials unavailable"); code = 2; }
-                else
+                int code = 0;
+                try
                 {
                     BuildAll(overwriteAttacks: false);
                     bool ok = SolAttackVerifier.Run(out string report);
                     Debug.Log(report);
                     if (!ok) code = 3;
                 }
-            }
-            catch (System.Exception e)
+                catch (System.Exception e)
+                {
+                    Debug.LogException(e);
+                    code = 1;
+                }
+                EditorApplication.Exit(code);
+            }, () =>
             {
-                Debug.LogException(e);
-                code = 1;
-            }
-            EditorApplication.Exit(code);
+                Debug.LogError("[SOL] TMP essentials unavailable");
+                EditorApplication.Exit(2);
+            });
         }
 
         // ───────────────────────────────────────────── TextMeshPro
 
-        static bool EnsureTmpEssentials()
+        static bool TmpReady() => Resources.Load<TMP_Settings>("TMP Settings") != null;
+
+        /// <summary>
+        /// Runs <paramref name="onReady"/> once the TMP Essential Resources exist, importing them first if needed.
+        /// Package import is asynchronous (it completes on a later editor update, also in batch mode), so we wait for it.
+        /// </summary>
+        static void WithTmpEssentials(System.Action onReady, System.Action onFailed)
         {
-            if (Resources.Load<TMP_Settings>("TMP Settings") != null) return true;
+            if (TmpReady()) { onReady(); return; }
 
             string pkgPath = null;
             var info = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.ugui/package.json");
             if (info != null && Directory.Exists(info.resolvedPath))
                 pkgPath = Directory.GetFiles(info.resolvedPath, "*.unitypackage", SearchOption.AllDirectories)
                     .FirstOrDefault(p => Path.GetFileName(p).Contains("Essential"));
-
-            if (pkgPath == null)
-            {
-                Debug.LogError("[SOL] Could not find 'TMP Essential Resources'. Use Window ▸ TextMeshPro ▸ Import TMP Essential Resources, then run SOL ▸ Build Training Arena again.");
-                return false;
-            }
+            if (pkgPath == null) { onFailed(); return; }
 
             Debug.Log($"[SOL] Importing TMP Essential Resources from {pkgPath}");
+            double deadline = EditorApplication.timeSinceStartup + 180.0;
+            bool finished = false;
+
+            void Complete(bool success)
+            {
+                if (finished) return;
+                finished = true;
+                AssetDatabase.importPackageCompleted -= OnCompleted;
+                AssetDatabase.importPackageFailed -= OnFailed;
+                EditorApplication.update -= Poll;
+                // Give the importer one more tick so TMP Settings is loadable.
+                EditorApplication.delayCall += () =>
+                {
+                    AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+                    if (success && TmpReady()) { Debug.Log("[SOL] TMP Essential Resources imported"); onReady(); }
+                    else onFailed();
+                };
+            }
+            void OnCompleted(string _) => Complete(true);
+            void OnFailed(string _, string error) { Debug.LogError($"[SOL] TMP import failed: {error}"); Complete(false); }
+            void Poll()
+            {
+                if (TmpReady()) Complete(true);
+                else if (EditorApplication.timeSinceStartup > deadline) Complete(false);
+            }
+
+            AssetDatabase.importPackageCompleted += OnCompleted;
+            AssetDatabase.importPackageFailed += OnFailed;
+            EditorApplication.update += Poll;
             AssetDatabase.ImportPackage(pkgPath, false);
-            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
-            if (Resources.Load<TMP_Settings>("TMP Settings") != null) return true;
-
-            if (_batch) return false;
-            // Interactive import may finish asynchronously: continue once it completes.
-            AssetDatabase.importPackageCompleted += OnTmpImported;
-            return false;
-        }
-
-        static void OnTmpImported(string name)
-        {
-            AssetDatabase.importPackageCompleted -= OnTmpImported;
-            EditorApplication.delayCall += () => BuildAll(overwriteAttacks: false);
         }
 
         static TMP_FontAsset DefaultFont => TMP_Settings.defaultFontAsset;
