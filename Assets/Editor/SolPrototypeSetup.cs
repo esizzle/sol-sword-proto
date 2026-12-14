@@ -157,6 +157,8 @@ namespace Sol.EditorTools
 
         public static void BuildAll(bool overwriteAttacks)
         {
+            // Make sure nothing is mid-import: references to assets that get re-imported during the build are lost.
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
             EnsureFolder("Assets/Scenes");
             EnsureFolder(MaterialsDir);
             EnsureFolder(PrefabsDir);
@@ -188,7 +190,9 @@ namespace Sol.EditorTools
             BuildUI(player, dummy.GetComponent<TrainingDummy>(), damageNumberPrefab);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
-            ValidateSavedReferences();
+            int repaired = RepairReferences(out string repairReport);
+            Debug.Log(repairReport);
+            if (repaired < 0) Debug.LogError("[SOL] Some references are still missing after the build. See the [SOL Repair] report.");
             AddSceneToBuildSettings(ScenePath);
             AssetDatabase.SaveAssets();
             Debug.Log("[SOL] Training arena built. Press Play. (Controller or WASD/mouse; F1 toggles the debug panel.)");
@@ -654,42 +658,131 @@ namespace Sol.EditorTools
             return library;
         }
 
-        /// <summary>Reloads the saved prefab/scene objects and re-assigns any reference that did not survive saving.</summary>
-        static void ValidateSavedReferences()
+        [MenuItem("SOL/Repair References", priority = 30)]
+        public static void RepairFromMenu()
         {
-            var input = AssetDatabase.LoadAssetAtPath<InputActionAsset>(InputPath);
-            var dnGo = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabsDir}/DamageNumber.prefab");
+            int fixedCount = RepairReferences(out string report);
+            Debug.Log(report);
+            EditorUtility.DisplayDialog("SOL Repair", fixedCount < 0
+                ? "Some references could not be repaired. See Console."
+                : $"Done. {fixedCount} reference(s) repaired. See Console.", "OK");
+        }
 
-            string playerPath = $"{PrefabsDir}/Player.prefab";
-            var playerRoot = PrefabUtility.LoadPrefabContents(playerPath);
-            var handler = playerRoot.GetComponent<PlayerInputHandler>();
-            var so = new SerializedObject(handler);
-            if (so.FindProperty("actions").objectReferenceValue == null)
-            {
-                Debug.LogWarning("[SOL] Player input actions reference was lost while saving; re-assigning.");
-                so.FindProperty("actions").objectReferenceValue = input;
-                so.ApplyModifiedPropertiesWithoutUndo();
-                PrefabUtility.SaveAsPrefabAsset(playerRoot, playerPath);
-            }
-            PrefabUtility.UnloadPrefabContents(playerRoot);
+        /// <summary>
+        /// Re-loads every asset the prototype depends on BY PATH and re-assigns every asset reference held by the
+        /// attack library, the Player prefab and the TrainingArena scene, then reads them back to verify.
+        /// Asset references can come out empty if an asset was being (re)imported while the build ran, because the
+        /// in-memory object we held was replaced. Loading fresh by path afterwards avoids that.
+        /// Returns the number of references fixed, or -1 if any are still missing.
+        /// </summary>
+        public static int RepairReferences(out string report)
+        {
+            var sb = new System.Text.StringBuilder("[SOL Repair] Reference check\n");
+            int fixedCount = 0;
+            bool failed = false;
 
-            var spawner = Object.FindFirstObjectByType<DamageNumberSpawner>();
-            if (spawner != null)
+            AssetDatabase.Refresh(ImportAssetOptions.ForceSynchronousImport);
+
+            // 1. Attack library contents.
+            var library = AssetDatabase.LoadAssetAtPath<AttackLibrary>(LibraryPath);
+            if (library == null) { sb.AppendLine($"  MISSING {LibraryPath}"); failed = true; }
+            else
             {
-                var sso = new SerializedObject(spawner);
-                if (sso.FindProperty("prefab").objectReferenceValue == null && dnGo != null)
+                var attacks = new List<AttackData>();
+                foreach (AttackDirection dir in System.Enum.GetValues(typeof(AttackDirection)))
+                foreach (AttackIntensity inten in System.Enum.GetValues(typeof(AttackIntensity)))
                 {
-                    Debug.LogWarning("[SOL] DamageNumber prefab reference was lost; re-assigning.");
-                    sso.FindProperty("prefab").objectReferenceValue = dnGo.GetComponent<DamageNumber>();
-                    sso.ApplyModifiedPropertiesWithoutUndo();
-                    EditorSceneManager.MarkSceneDirty(spawner.gameObject.scene);
-                    EditorSceneManager.SaveScene(spawner.gameObject.scene);
+                    var a = AssetDatabase.LoadAssetAtPath<AttackData>($"{AttacksDir}/Attack_{inten}_{dir}.asset");
+                    if (a == null) { sb.AppendLine($"  MISSING attack asset {inten} {dir}"); failed = true; }
+                    else attacks.Add(a);
+                }
+                bool libOk = library.Attacks.Count == attacks.Count && library.Attacks.All(x => x != null);
+                if (!libOk)
+                {
+                    library.SetAttacks(attacks);
+                    EditorUtility.SetDirty(library);
+                    AssetDatabase.SaveAssets();
+                    fixedCount++;
+                    sb.AppendLine("  fixed AttackLibrary attack list");
                 }
             }
 
-            var check = AssetDatabase.LoadAssetAtPath<GameObject>(playerPath)?.GetComponent<PlayerInputHandler>();
-            if (check == null || new SerializedObject(check).FindProperty("actions").objectReferenceValue == null)
-                Debug.LogError($"[SOL] Player.prefab still has no input actions. Assign {InputPath} to PlayerInputHandler > Actions manually.");
+            var input = AssetDatabase.LoadAssetAtPath<InputActionAsset>(InputPath);
+            if (input == null) { sb.AppendLine($"  MISSING {InputPath}"); failed = true; }
+            var dnGo = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabsDir}/DamageNumber.prefab");
+            var damageNumber = dnGo != null ? dnGo.GetComponent<DamageNumber>() : null;
+            if (damageNumber == null) { sb.AppendLine("  MISSING DamageNumber prefab"); failed = true; }
+            var preview = AssetDatabase.LoadAssetAtPath<AttackData>($"{AttacksDir}/Attack_Normal_Right.asset");
+
+            bool Assign(Object target, string prop, Object value, string label)
+            {
+                if (target == null || value == null) return false;
+                var so = new SerializedObject(target);
+                var p = so.FindProperty(prop);
+                if (p == null || p.objectReferenceValue == value) return false;
+                p.objectReferenceValue = value;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                fixedCount++;
+                sb.AppendLine($"  fixed {label}");
+                return true;
+            }
+
+            // 2. Player prefab.
+            string playerPath = $"{PrefabsDir}/Player.prefab";
+            if (AssetDatabase.LoadAssetAtPath<GameObject>(playerPath) == null) { sb.AppendLine($"  MISSING {playerPath}"); failed = true; }
+            else
+            {
+                var root = PrefabUtility.LoadPrefabContents(playerPath);
+                bool changed = false;
+                changed |= Assign(root.GetComponent<PlayerInputHandler>(), "actions", input, "Player > PlayerInputHandler.actions");
+                changed |= Assign(root.GetComponent<CombatController>(), "attackLibrary", library, "Player > CombatController.attackLibrary");
+                changed |= Assign(root.GetComponentInChildren<SwordAnimator>(), "previewAttack", preview, "Player > SwordAnimator.previewAttack");
+                if (changed) PrefabUtility.SaveAsPrefabAsset(root, playerPath);
+                PrefabUtility.UnloadPrefabContents(root);
+            }
+
+            // 3. Scene (scene-level objects and any overrides on the player instance).
+            if (File.Exists(ScenePath))
+            {
+                var active = EditorSceneManager.GetActiveScene();
+                var scene = active.path == ScenePath ? active : EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+                bool changed = false;
+                foreach (var sp in Object.FindObjectsByType<DamageNumberSpawner>(FindObjectsSortMode.None))
+                    changed |= Assign(sp, "prefab", damageNumber, "Scene > DamageNumberSpawner.prefab");
+                foreach (var h in Object.FindObjectsByType<PlayerInputHandler>(FindObjectsSortMode.None))
+                    changed |= Assign(h, "actions", input, "Scene > PlayerInputHandler.actions");
+                foreach (var c in Object.FindObjectsByType<CombatController>(FindObjectsSortMode.None))
+                    changed |= Assign(c, "attackLibrary", library, "Scene > CombatController.attackLibrary");
+                if (changed) { EditorSceneManager.MarkSceneDirty(scene); EditorSceneManager.SaveScene(scene); }
+
+                // 4. Verify: every object reference on Sol components in the scene must be set,
+                //    and every renderer must have a material.
+                foreach (var mb in Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                {
+                    string ns = mb != null ? mb.GetType().Namespace : null;
+                    if (ns == null || !ns.StartsWith("Sol")) continue;
+                    var so = new SerializedObject(mb);
+                    var it = so.GetIterator();
+                    while (it.NextVisible(true))
+                    {
+                        if (it.propertyType != SerializedPropertyType.ObjectReference || it.name == "m_Script") continue;
+                        if (it.name == "viewCamera" || it.name == "instigator") continue;
+                        if (it.objectReferenceValue == null)
+                        {
+                            failed = true;
+                            sb.AppendLine($"  STILL EMPTY {mb.GetType().Name}.{it.propertyPath} on '{mb.name}'");
+                        }
+                    }
+                }
+                int noMat = 0;
+                foreach (var r in Object.FindObjectsByType<Renderer>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                    if (r.sharedMaterial == null) { noMat++; if (noMat <= 5) sb.AppendLine($"  renderer without material: {r.name}"); }
+                if (noMat > 0) { failed = true; sb.AppendLine($"  {noMat} renderer(s) without material: run SOL > Build Training Arena"); }
+            }
+
+            sb.AppendLine(failed ? "[SOL Repair] RESULT: problems remain" : $"[SOL Repair] RESULT: OK ({fixedCount} fixed)");
+            report = sb.ToString();
+            return failed ? -1 : fixedCount;
         }
 
         // ───────────────────────────────────────────── Misc
