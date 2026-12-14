@@ -9,9 +9,10 @@ namespace Sol.Player
     /// <summary>
     /// Translates controller / keyboard+mouse input into movement, look and attack requests.
     ///
-    /// Attack buttons (default, intensityButtonsAttack = ON): X / RT / LMB = normal attack, B / Left Shift = heavy attack,
+    /// Attack buttons (default, intensityButtonsAttack = ON): X / LMB = normal attack, B / Left Shift = heavy attack,
     /// Y / Left Ctrl = light attack. Each press starts one attack. With the option OFF, B / Y are modifiers held with RT.
     /// Bindings live in Assets/Input/SolControls.inputactions (actions AttackButton, AttackTrigger, Heavy, Light).
+    /// RT is currently unbound; bind it to the AttackTrigger action to make it a normal attack again.
     ///
     /// Attack selection rules:
     /// • One trigger press (rising edge past the press threshold) = one attack. The trigger must fall below the
@@ -49,7 +50,7 @@ namespace Sol.Player
         [SerializeField, Range(0f, 0.2f)] float modifierGracePeriod = 0.06f;
 
         [Header("Attack Buttons")]
-        [Tooltip("ON: B / Left Shift perform a heavy attack and Y / Left Ctrl a light attack on their own; X / RT / LMB is the normal attack. " +
+        [Tooltip("ON: B / Left Shift perform a heavy attack and Y / Left Ctrl a light attack on their own; X / LMB is the normal attack. " +
                  "OFF: B and Y are modifiers that must be held while pulling RT.")]
         [SerializeField] bool intensityButtonsAttack = true;
 

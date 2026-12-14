@@ -223,17 +223,6 @@
                 },
                 {
                     "name": "",
-                    "id": "08de9104-1134-405e-9cbe-5f0c97f254e9",
-                    "path": "<Gamepad>/rightTrigger",
-                    "interactions": "",
-                    "processors": "",
-                    "groups": "Gamepad",
-                    "action": "AttackTrigger",
-                    "isComposite": false,
-                    "isPartOfComposite": false
-                },
-                {
-                    "name": "",
                     "id": "7b04f972-44b3-4618-a855-4f2a5781903c",
                     "path": "<Mouse>/leftButton",
                     "interactions": "",
