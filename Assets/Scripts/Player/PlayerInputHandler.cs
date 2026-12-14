@@ -62,8 +62,18 @@ namespace Sol.Player
         bool _triggerArmed = true;
         float _attackRequestTime = float.NegativeInfinity;
 
+        public const string DefaultActionsPath = "Assets/Input/SolControls.inputactions";
+
         void Awake()
         {
+#if UNITY_EDITOR
+            if (actions == null)
+            {
+                actions = UnityEditor.AssetDatabase.LoadAssetAtPath<InputActionAsset>(DefaultActionsPath);
+                if (actions != null)
+                    Debug.LogWarning($"[PlayerInputHandler] Actions field was empty; using {DefaultActionsPath}. Re-run SOL > Build Training Arena to fix the reference.", this);
+            }
+#endif
             if (actions == null)
             {
                 Debug.LogError("[PlayerInputHandler] No InputActionAsset assigned.", this);
@@ -88,6 +98,16 @@ namespace Sol.Player
             for (int i = 0; i < _dirPressTime.Length; i++) _dirPressTime[i] = float.NegativeInfinity;
             for (int i = 0; i < _intensityPressTime.Length; i++) _intensityPressTime[i] = float.NegativeInfinity;
         }
+
+#if UNITY_EDITOR
+        void Reset() => OnValidate();
+
+        void OnValidate()
+        {
+            if (actions == null)
+                actions = UnityEditor.AssetDatabase.LoadAssetAtPath<InputActionAsset>(DefaultActionsPath);
+        }
+#endif
 
         void OnEnable()
         {

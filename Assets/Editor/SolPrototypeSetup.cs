@@ -165,6 +165,7 @@ namespace Sol.EditorTools
 
             var mats = new Mats();
             var library = CreateAttackData(overwriteAttacks);
+            AssetDatabase.ImportAsset(InputPath, ImportAssetOptions.ForceSynchronousImport);
             var input = AssetDatabase.LoadAssetAtPath<InputActionAsset>(InputPath);
             if (input == null) Debug.LogError($"[SOL] Input actions not found at {InputPath}");
 
@@ -187,6 +188,7 @@ namespace Sol.EditorTools
             BuildUI(player, dummy.GetComponent<TrainingDummy>(), damageNumberPrefab);
 
             EditorSceneManager.SaveScene(scene, ScenePath);
+            ValidateSavedReferences();
             AddSceneToBuildSettings(ScenePath);
             AssetDatabase.SaveAssets();
             Debug.Log("[SOL] Training arena built. Press Play. (Controller or WASD/mouse; F1 toggles the debug panel.)");
@@ -650,6 +652,44 @@ namespace Sol.EditorTools
             EditorUtility.SetDirty(library);
             AssetDatabase.SaveAssets();
             return library;
+        }
+
+        /// <summary>Reloads the saved prefab/scene objects and re-assigns any reference that did not survive saving.</summary>
+        static void ValidateSavedReferences()
+        {
+            var input = AssetDatabase.LoadAssetAtPath<InputActionAsset>(InputPath);
+            var dnGo = AssetDatabase.LoadAssetAtPath<GameObject>($"{PrefabsDir}/DamageNumber.prefab");
+
+            string playerPath = $"{PrefabsDir}/Player.prefab";
+            var playerRoot = PrefabUtility.LoadPrefabContents(playerPath);
+            var handler = playerRoot.GetComponent<PlayerInputHandler>();
+            var so = new SerializedObject(handler);
+            if (so.FindProperty("actions").objectReferenceValue == null)
+            {
+                Debug.LogWarning("[SOL] Player input actions reference was lost while saving; re-assigning.");
+                so.FindProperty("actions").objectReferenceValue = input;
+                so.ApplyModifiedPropertiesWithoutUndo();
+                PrefabUtility.SaveAsPrefabAsset(playerRoot, playerPath);
+            }
+            PrefabUtility.UnloadPrefabContents(playerRoot);
+
+            var spawner = Object.FindFirstObjectByType<DamageNumberSpawner>();
+            if (spawner != null)
+            {
+                var sso = new SerializedObject(spawner);
+                if (sso.FindProperty("prefab").objectReferenceValue == null && dnGo != null)
+                {
+                    Debug.LogWarning("[SOL] DamageNumber prefab reference was lost; re-assigning.");
+                    sso.FindProperty("prefab").objectReferenceValue = dnGo.GetComponent<DamageNumber>();
+                    sso.ApplyModifiedPropertiesWithoutUndo();
+                    EditorSceneManager.MarkSceneDirty(spawner.gameObject.scene);
+                    EditorSceneManager.SaveScene(spawner.gameObject.scene);
+                }
+            }
+
+            var check = AssetDatabase.LoadAssetAtPath<GameObject>(playerPath)?.GetComponent<PlayerInputHandler>();
+            if (check == null || new SerializedObject(check).FindProperty("actions").objectReferenceValue == null)
+                Debug.LogError($"[SOL] Player.prefab still has no input actions. Assign {InputPath} to PlayerInputHandler > Actions manually.");
         }
 
         // ───────────────────────────────────────────── Misc

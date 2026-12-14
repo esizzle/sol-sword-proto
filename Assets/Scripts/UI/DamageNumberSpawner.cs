@@ -28,6 +28,13 @@ namespace Sol.UI
         void Awake()
         {
             if (viewCamera == null) viewCamera = Camera.main;
+#if UNITY_EDITOR
+            if (prefab == null)
+            {
+                var go = UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/DamageNumber.prefab");
+                if (go != null) prefab = go.GetComponent<DamageNumber>();
+            }
+#endif
             if (prefab == null)
             {
                 Debug.LogWarning("[DamageNumberSpawner] No DamageNumber prefab assigned; using a built-in fallback. " +
