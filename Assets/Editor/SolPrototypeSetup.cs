@@ -365,8 +365,6 @@ namespace Sol.EditorTools
             tmp.fontStyle = FontStyles.Bold;
             tmp.alignment = TextAlignmentOptions.Center;
             tmp.textWrappingMode = TextWrappingModes.NoWrap;
-            tmp.outlineWidth = 0.2f;
-            tmp.outlineColor = new Color32(0, 0, 0, 200);
             tmp.rectTransform.sizeDelta = new Vector2(2f, 0.6f);
             go.AddComponent<DamageNumber>();
             var prefab = PrefabUtility.SaveAsPrefabAsset(go, $"{PrefabsDir}/DamageNumber.prefab");
