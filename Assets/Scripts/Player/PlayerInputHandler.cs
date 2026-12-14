@@ -9,8 +9,9 @@ namespace Sol.Player
     /// <summary>
     /// Translates controller / keyboard+mouse input into movement, look and attack requests.
     ///
-    /// Attack buttons (default, intensityButtonsAttack = ON): RT / LMB = normal attack, X / Left Shift = heavy attack,
-    /// Y / Left Ctrl = light attack. Each press starts one attack. With the option OFF, X / Y are modifiers held with RT.
+    /// Attack buttons (default, intensityButtonsAttack = ON): X / RT / LMB = normal attack, B / Left Shift = heavy attack,
+    /// Y / Left Ctrl = light attack. Each press starts one attack. With the option OFF, B / Y are modifiers held with RT.
+    /// Bindings live in Assets/Input/SolControls.inputactions (actions AttackButton, AttackTrigger, Heavy, Light).
     ///
     /// Attack selection rules:
     /// • One trigger press (rising edge past the press threshold) = one attack. The trigger must fall below the
@@ -48,8 +49,8 @@ namespace Sol.Player
         [SerializeField, Range(0f, 0.2f)] float modifierGracePeriod = 0.06f;
 
         [Header("Attack Buttons")]
-        [Tooltip("ON: X / Left Shift perform a heavy attack and Y / Left Ctrl a light attack on their own; RT / LMB is the normal attack. " +
-                 "OFF: X and Y are modifiers that must be held while pulling RT.")]
+        [Tooltip("ON: B / Left Shift perform a heavy attack and Y / Left Ctrl a light attack on their own; X / RT / LMB is the normal attack. " +
+                 "OFF: B and Y are modifiers that must be held while pulling RT.")]
         [SerializeField] bool intensityButtonsAttack = true;
 
         [Header("Mouse")]
@@ -63,7 +64,7 @@ namespace Sol.Player
         public bool IntensityButtonsAttack => intensityButtonsAttack;
 
         InputActionMap _map;
-        InputAction _moveStick, _moveKeys, _lookStick, _lookMouse, _attackTrigger, _attackMouse;
+        InputAction _moveStick, _moveKeys, _lookStick, _lookMouse, _attackTrigger, _attackMouse, _attackButton;
         InputAction _heavy, _light, _dirUp, _dirDown, _dirLeft, _dirRight, _toggleDebug;
 
         readonly float[] _dirPressTime = new float[5];
@@ -97,6 +98,7 @@ namespace Sol.Player
             _lookMouse = _map.FindAction("LookMouse", true);
             _attackTrigger = _map.FindAction("AttackTrigger", true);
             _attackMouse = _map.FindAction("AttackMouse", true);
+            _attackButton = _map.FindAction("AttackButton", false);
             _heavy = _map.FindAction("Heavy", true);
             _light = _map.FindAction("Light", true);
             _dirUp = _map.FindAction("DirUp", true);
@@ -179,6 +181,7 @@ namespace Sol.Player
             }
             bool cursorLocked = Cursor.lockState == CursorLockMode.Locked;
             if (_attackMouse.WasPressedThisFrame() && cursorLocked) triggerPressed = true;
+            if (_attackButton != null && _attackButton.WasPressedThisFrame()) triggerPressed = true;
 
             // Decide whether an attack starts this frame, and at which intensity.
             bool startAttack = false;

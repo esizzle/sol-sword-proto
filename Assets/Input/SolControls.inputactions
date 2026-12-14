@@ -60,6 +60,15 @@
                     "initialStateCheck": false
                 },
                 {
+                    "name": "AttackButton",
+                    "type": "Button",
+                    "id": "94367bb0-256c-42a3-8046-af5e3bfcd238",
+                    "expectedControlType": "Button",
+                    "processors": "",
+                    "interactions": "",
+                    "initialStateCheck": false
+                },
+                {
                     "name": "Heavy",
                     "type": "Button",
                     "id": "5623e523-e459-4cdc-b141-a602c9ba5d82",
@@ -237,7 +246,7 @@
                 {
                     "name": "",
                     "id": "cde19fcc-64d1-4bc0-b7da-9a390b06995f",
-                    "path": "<Gamepad>/buttonWest",
+                    "path": "<Gamepad>/buttonEast",
                     "interactions": "",
                     "processors": "",
                     "groups": "Gamepad",
@@ -385,6 +394,17 @@
                     "processors": "",
                     "groups": "Gamepad",
                     "action": "ToggleDebug",
+                    "isComposite": false,
+                    "isPartOfComposite": false
+                },
+                {
+                    "name": "",
+                    "id": "e5c41058-83e9-42fe-95bc-c12258189846",
+                    "path": "<Gamepad>/buttonWest",
+                    "interactions": "",
+                    "processors": "",
+                    "groups": "Gamepad",
+                    "action": "AttackButton",
                     "isComposite": false,
                     "isPartOfComposite": false
                 }
