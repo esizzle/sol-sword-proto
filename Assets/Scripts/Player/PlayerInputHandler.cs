@@ -9,6 +9,9 @@ namespace Sol.Player
     /// <summary>
     /// Translates controller / keyboard+mouse input into movement, look and attack requests.
     ///
+    /// Attack buttons (default, intensityButtonsAttack = ON): RT / LMB = normal attack, X / Left Shift = heavy attack,
+    /// Y / Left Ctrl = light attack. Each press starts one attack. With the option OFF, X / Y are modifiers held with RT.
+    ///
     /// Attack selection rules:
     /// • One trigger press (rising edge past the press threshold) = one attack. The trigger must fall below the
     ///   release threshold before it can fire again, so holding it never repeats.
@@ -44,6 +47,11 @@ namespace Sol.Player
         [Tooltip("Seconds after the trigger during which a newly pressed modifier still changes the attack.")]
         [SerializeField, Range(0f, 0.2f)] float modifierGracePeriod = 0.06f;
 
+        [Header("Attack Buttons")]
+        [Tooltip("ON: X / Left Shift perform a heavy attack and Y / Left Ctrl a light attack on their own; RT / LMB is the normal attack. " +
+                 "OFF: X and Y are modifiers that must be held while pulling RT.")]
+        [SerializeField] bool intensityButtonsAttack = true;
+
         [Header("Mouse")]
         [SerializeField] bool lockCursorOnStart = true;
 
@@ -51,7 +59,8 @@ namespace Sol.Player
 
         /// <summary>Selection that would be used if an attack started right now (for the debug UI).</summary>
         public AttackDirection HeldDirection => ResolveDirection();
-        public AttackIntensity HeldIntensity => ResolveIntensity();
+        public AttackIntensity HeldIntensity => intensityButtonsAttack ? AttackIntensity.Normal : ResolveIntensity();
+        public bool IntensityButtonsAttack => intensityButtonsAttack;
 
         InputActionMap _map;
         InputAction _moveStick, _moveKeys, _lookStick, _lookMouse, _attackTrigger, _attackMouse;
@@ -61,6 +70,7 @@ namespace Sol.Player
         readonly float[] _intensityPressTime = new float[3];
         bool _triggerArmed = true;
         float _attackRequestTime = float.NegativeInfinity;
+        AttackIntensity _lockedIntensity;
 
         public const string DefaultActionsPath = "Assets/Input/SolControls.inputactions";
 
@@ -151,34 +161,57 @@ namespace Sol.Player
             modifierPressedThisFrame |= RecordPress(_dirDown, _dirPressTime, (int)AttackDirection.Lower, now);
             modifierPressedThisFrame |= RecordPress(_dirLeft, _dirPressTime, (int)AttackDirection.Left, now);
             modifierPressedThisFrame |= RecordPress(_dirRight, _dirPressTime, (int)AttackDirection.Right, now);
-            modifierPressedThisFrame |= RecordPress(_heavy, _intensityPressTime, (int)AttackIntensity.Heavy, now);
-            modifierPressedThisFrame |= RecordPress(_light, _intensityPressTime, (int)AttackIntensity.Light, now);
+            bool intensityPressed = RecordPress(_heavy, _intensityPressTime, (int)AttackIntensity.Heavy, now);
+            intensityPressed |= RecordPress(_light, _intensityPressTime, (int)AttackIntensity.Light, now);
+            if (!intensityButtonsAttack) modifierPressedThisFrame |= intensityPressed;
 
             // --- Attack trigger with hysteresis ---
-            bool attackPressed = false;
+            bool triggerPressed = false;
             float trigger = _attackTrigger.ReadValue<float>();
             if (_triggerArmed && trigger >= triggerPressThreshold)
             {
-                attackPressed = true;
+                triggerPressed = true;
                 _triggerArmed = false;
             }
             else if (!_triggerArmed && trigger <= triggerReleaseThreshold)
             {
                 _triggerArmed = true;
             }
-            if (_attackMouse.WasPressedThisFrame() && Cursor.lockState == CursorLockMode.Locked) attackPressed = true;
+            bool cursorLocked = Cursor.lockState == CursorLockMode.Locked;
+            if (_attackMouse.WasPressedThisFrame() && cursorLocked) triggerPressed = true;
+
+            // Decide whether an attack starts this frame, and at which intensity.
+            bool startAttack = false;
+            AttackIntensity intensity = AttackIntensity.Normal;
+            if (intensityButtonsAttack)
+            {
+                // Intensity buttons attack on their own; if both arrive in one frame, heavy wins.
+                if (_heavy.WasPressedThisFrame()) { startAttack = true; intensity = AttackIntensity.Heavy; }
+                else if (_light.WasPressedThisFrame()) { startAttack = true; intensity = AttackIntensity.Light; }
+                else if (triggerPressed) { startAttack = true; intensity = AttackIntensity.Normal; }
+            }
+            else if (triggerPressed)
+            {
+                startAttack = true;
+                intensity = ResolveIntensity();
+            }
 
             if (combat != null)
             {
-                if (attackPressed)
+                if (startAttack)
                 {
-                    if (combat.TryStartAttack(ResolveDirection(), ResolveIntensity()))
+                    if (combat.TryStartAttack(ResolveDirection(), intensity))
+                    {
                         _attackRequestTime = now;
+                        _lockedIntensity = intensity;
+                    }
                 }
                 else if (modifierPressedThisFrame && now - _attackRequestTime <= modifierGracePeriod &&
                          combat.State == CombatState.WindUp)
                 {
-                    combat.TryReselectAttack(ResolveDirection(), ResolveIntensity());
+                    // Grace period: a direction (or, in modifier mode, an intensity) pressed just after the attack
+                    // button still counts.
+                    combat.TryReselectAttack(ResolveDirection(), intensityButtonsAttack ? _lockedIntensity : ResolveIntensity());
                 }
             }
 
